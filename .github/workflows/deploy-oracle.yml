@@ -28,12 +28,13 @@ env:
 jobs:
   build-images:
     name: Build & Push AMD64 Images
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: write
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - service: api
@@ -64,6 +65,7 @@ jobs:
           target: ${{ matrix.target }}
           platforms: linux/amd64
           push: true
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           tags: |
             ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/optima-${{ matrix.service }}:latest
             ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/optima-${{ matrix.service }}:${{ github.sha }}
@@ -78,7 +80,7 @@ jobs:
     permissions:
       contents: read
       packages: read # Only used when GHCR_READ_TOKEN is unset and GITHUB_TOKEN pulls the images
-    environment: production # Environment secrets/variables are only exposed to jobs that declare it
+    # environment: production
     steps:
       - uses: actions/checkout@v6
 
@@ -149,10 +151,10 @@ jobs:
 
       - name: Verify live HTTPS /api/health
         env:
-          API_URL: ${{ vars.VITE_API_BASE_URL }}
+          API_URL: ${{ vars.VITE_API_BASE_URL || 'https://optimaos.duckdns.org' }}
         run: |
-          if [ -z "$API_URL" ]; then
-            echo "ERROR: Repository variable VITE_API_BASE_URL is required for the health check."
+          if [ "$API_URL" != "https://optimaos.duckdns.org" ]; then
+            echo "::error::Set VITE_API_BASE_URL to https://optimaos.duckdns.org"
             exit 1
           fi
           for i in $(seq 1 12); do

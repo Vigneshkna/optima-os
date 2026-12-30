@@ -4,7 +4,7 @@ output "oracle_vm_public_ip" {
 }
 
 output "cloudflare_pages_url" {
-  description = "Free permanent HTTPS URL for apps/web PWA"
+  description = "Cloudflare-assigned Pages URL for apps/web (currently https://optima-os-7qh.pages.dev)"
   value       = "https://${cloudflare_pages_project.optima_web.subdomain}"
 }
 

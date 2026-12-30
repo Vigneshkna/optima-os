@@ -129,7 +129,7 @@ variable "cloudflare_account_id" {
 variable "pages_project_name" {
   type        = string
   default     = "optima-os"
-  description = "Cloudflare Pages project name (serves https://<name>.pages.dev)"
+  description = "Cloudflare Pages project name, not the assigned pages.dev subdomain"
 }
 
 variable "enable_r2_backups" {

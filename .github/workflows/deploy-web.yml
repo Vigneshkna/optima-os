@@ -7,6 +7,7 @@ on:
       - "apps/web/**"
       - "packages/core-schema/**"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - "package.json"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
@@ -21,10 +22,9 @@ concurrency:
 jobs:
   deploy-pages:
     name: Build & Publish to Cloudflare Pages
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
-    environment: production # Environment secrets/variables are only exposed to jobs that declare it
-    env:
-      WRANGLER_VERSION: "4"
+    # environment: production
     steps:
       - uses: actions/checkout@v6
 
@@ -39,22 +39,23 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build PWA
-        run: pnpm --filter web build
         env:
           # Public API URL ONLY — never pass Bearer tokens in VITE_* variables
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-
-      # wrangler-action would otherwise run `pnpm add wrangler` at the workspace root, which pnpm
-      # rejects (ERR_PNPM_ADDING_TO_ROOT); a global CLI is picked up instead and keeps the lockfile untouched.
-      - name: Install Wrangler CLI outside the pnpm workspace
-        run: npm install --global "wrangler@${WRANGLER_VERSION}"
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://optimaos.duckdns.org' }}
+        run: |
+          if [ "$VITE_API_BASE_URL" != "https://optimaos.duckdns.org" ]; then
+            echo "::error::Set VITE_API_BASE_URL to https://optimaos.duckdns.org"
+            exit 1
+          fi
+          pnpm --filter web build
 
       - name: Publish to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: ${{ env.WRANGLER_VERSION }}
+          packageManager: npm
+          wranglerVersion: "4"
           command: >-
             pages deploy apps/web/dist
             --project-name=${{ vars.CF_PAGES_PROJECT_NAME || 'optima-os' }}

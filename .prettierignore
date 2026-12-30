@@ -5,3 +5,9 @@ coverage
 docs
 .github
 AGENTS.md
+    
+infra/opentofu/.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+*.tfbackup

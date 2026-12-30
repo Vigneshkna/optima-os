@@ -41,7 +41,7 @@ jobs:
       - name: Build Web PWA
         run: pnpm --filter web build
         env:
-          VITE_API_BASE_URL: https://example.duckdns.org
+          VITE_API_BASE_URL: https://optimaos.duckdns.org
 
       - name: Verify Cloudflare Pages SPA contract (no 404.html)
         run: |
