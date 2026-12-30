@@ -35,6 +35,13 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Install FFmpeg for worker audio tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
       - name: Unit & Integration Tests
         run: pnpm test
 
