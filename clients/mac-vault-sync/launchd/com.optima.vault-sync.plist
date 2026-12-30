@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Optima OS vault sync — macOS LaunchAgent template.
+  1. Replace every YOUR_USER / path placeholder below with absolute paths (launchd does not expand ~ or $HOME).
+  2. Copy to ~/Library/LaunchAgents/com.optima.vault-sync.plist
+  3. launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.optima.vault-sync.plist
+  The Bearer token lives in the login Keychain (see README.md), never in this file.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.optima.vault-sync</string>
+
+  <!-- One-shot: node runs a single sync and exits; launchd re-runs it every StartInterval seconds. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/YOUR_USER/Developer/Optima/clients/mac-vault-sync/src/main.ts</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/YOUR_USER/Developer/Optima/clients/mac-vault-sync</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>OPTIMA_API_URL</key>
+    <string>https://optima.example.com</string>
+    <!-- The Helumi-synced Obsidian vault folder mounted in Finder. -->
+    <key>OPTIMA_VAULT_DIR</key>
+    <string>/Users/YOUR_USER/Helumi/Obsidian/Optima</string>
+    <key>OPTIMA_SYNC_KEYCHAIN_SERVICE</key>
+    <string>optima-vault-sync</string>
+    <key>OPTIMA_SYNC_KEYCHAIN_ACCOUNT</key>
+    <string>optima</string>
+    <key>OPTIMA_SYNC_STATE_FILE</key>
+    <string>/Users/YOUR_USER/Library/Application Support/Optima/vault-sync-state.json</string>
+  </dict>
+
+  <key>StartInterval</key>
+  <integer>1800</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <false/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Umask</key>
+  <integer>63</integer>
+
+  <!-- Create ~/Library/Logs/Optima first: mkdir -p ~/Library/Logs/Optima -->
+  <key>StandardOutPath</key>
+  <string>/Users/YOUR_USER/Library/Logs/Optima/vault-sync.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOUR_USER/Library/Logs/Optima/vault-sync.err.log</string>
+</dict>
+</plist>

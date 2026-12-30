@@ -1,0 +1,172 @@
+name: Infrastructure (OpenTofu)
+
+on:
+  pull_request:
+    paths:
+      - "infra/opentofu/**"
+      - ".github/workflows/infra.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "OpenTofu operation to run"
+        type: choice
+        required: true
+        default: plan
+        options:
+          - plan
+          - apply
+          - destroy
+      confirm:
+        description: "Type APPLY for apply or DESTROY for destroy (leave blank for plan)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Format & Validate (No Secrets)
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: infra/opentofu
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_wrapper: false
+
+      - name: Check formatting
+        run: tofu fmt -check -recursive
+
+      - name: Validate configuration
+        run: |
+          tofu init -backend=false
+          tofu validate
+
+  provision:
+    name: OpenTofu (${{ inputs.action || 'plan' }})
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-26.04
+    environment: production # Environment secrets/variables are only exposed to jobs that declare it
+    defaults:
+      run:
+        working-directory: infra/opentofu
+
+    env:
+      # OCI Object Storage S3-compatible remote state credentials & checksum compatibility
+      AWS_ACCESS_KEY_ID: ${{ secrets.OCI_STATE_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_STATE_SECRET_KEY }}
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+      # OpenTofu variables (TF_VAR_oci_private_key_path is exported via $GITHUB_ENV in the key step)
+      TF_VAR_oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      TF_VAR_oci_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID || secrets.OCI_TENANCY_OCID }}
+      TF_VAR_oci_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      TF_VAR_oci_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      TF_VAR_oci_region: ${{ secrets.OCI_REGION || vars.OCI_REGION || 'ap-hyderabad-1' }}
+      TF_VAR_ubuntu_version: ${{ vars.OCI_UBUNTU_VERSION || '26.04 Minimal' }}
+
+      TF_VAR_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
+      TF_VAR_ssh_allowed_cidr: ${{ secrets.SSH_ALLOWED_CIDR || vars.SSH_ALLOWED_CIDR || '0.0.0.0/0' }}
+
+      TF_VAR_ingress_mode: ${{ vars.INGRESS_MODE || 'duckdns_caddy' }}
+      TF_VAR_api_domain: ${{ vars.API_DOMAIN || 'optimaos.duckdns.org' }}
+
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_pages_project_name: ${{ vars.CF_PAGES_PROJECT_NAME || 'optima-os' }}
+      TF_VAR_enable_r2_backups: ${{ vars.ENABLE_R2_BACKUPS || 'false' }}
+
+    steps:
+      - name: Safety confirmation gate
+        # Runs before checkout, so it cannot use the job's infra/opentofu default working directory.
+        working-directory: ${{ github.workspace }}
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$ACTION" = "apply" ] && [ "$CONFIRM" != "APPLY" ]; then
+            echo "ERROR: To run apply, type APPLY in the confirm field."
+            exit 1
+          fi
+          if [ "$ACTION" = "destroy" ] && [ "$CONFIRM" != "DESTROY" ]; then
+            echo "ERROR: To run destroy, type DESTROY in the confirm field."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_wrapper: false
+
+      - name: Write OCI API private key to runner temp
+        env:
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          if [ -z "$OCI_PRIVATE_KEY" ]; then
+            echo "ERROR: OCI_PRIVATE_KEY secret is empty."
+            exit 1
+          fi
+          KEY_PATH="${RUNNER_TEMP}/oci_api_key.pem"
+          umask 077
+          printf '%s\n' "$OCI_PRIVATE_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "TF_VAR_oci_private_key_path=${KEY_PATH}" >> "$GITHUB_ENV"
+
+      - name: Initialize OpenTofu with OCI Object Storage remote state
+        env:
+          STATE_BUCKET: ${{ secrets.OCI_STATE_BUCKET || vars.OCI_STATE_BUCKET || 'optima-tofu-state' }}
+          STATE_NAMESPACE: ${{ secrets.OCI_STATE_NAMESPACE }}
+        run: |
+          if [ -z "$STATE_NAMESPACE" ]; then
+            echo "ERROR: OCI_STATE_NAMESPACE secret is required."
+            exit 1
+          fi
+          S3_ENDPOINT="https://${STATE_NAMESPACE}.compat.objectstorage.${TF_VAR_oci_region}.oraclecloud.com"
+          tofu init -input=false -reconfigure \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="region=${TF_VAR_oci_region}" \
+            -backend-config="endpoints={s3=\"${S3_ENDPOINT}\"}"
+
+      - name: Run OpenTofu Plan
+        if: inputs.action == 'plan'
+        run: |
+          set -o pipefail
+          tofu plan -input=false -no-color | tee "${RUNNER_TEMP}/plan.txt"
+          {
+            echo "### OpenTofu Plan Summary"
+            echo '```text'
+            tail -n 60 "${RUNNER_TEMP}/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run OpenTofu Apply
+        if: inputs.action == 'apply'
+        run: |
+          tofu apply -input=false -auto-approve -no-color
+          {
+            echo "### Optima OS Provisioned Endpoints"
+            echo "- **Oracle VM Public IP:** \`$(tofu output -raw oracle_vm_public_ip)\`"
+            echo "- **Cloudflare Pages URL:** \`$(tofu output -raw cloudflare_pages_url)\`"
+            echo "- **API Base URL:** \`$(tofu output -raw api_base_url)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run OpenTofu Destroy
+        if: inputs.action == 'destroy'
+        run: tofu destroy -input=false -auto-approve -no-color
+
+      - name: Clean up private key from runner
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: rm -f "${RUNNER_TEMP}/oci_api_key.pem" "${RUNNER_TEMP}/plan.txt"

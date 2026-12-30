@@ -1,0 +1,23 @@
+{
+  "name": "@optima/providers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pluggable AI providers (STT, LLM, Embeddings) with privacy-tier enforcement",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@google/genai": "^3.11.1",
+    "@optima/core-schema": "workspace:*",
+    "@optima/privacy-router": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

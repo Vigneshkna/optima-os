@@ -1,0 +1,37 @@
+services:
+  api:
+    image: ghcr.io/${GITHUB_REPO_OWNER}/optima-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+
+  worker:
+    image: ghcr.io/${GITHUB_REPO_OWNER}/optima-worker:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+
+  postgres:
+    restart: unless-stopped
+    # VM.Standard.E2.1.Micro: 1 GB RAM + 4 GB swap.
+    command: >-
+      postgres
+      -c shared_buffers=128MB
+      -c effective_cache_size=384MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=64MB
+      -c max_connections=40
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ['caddy']
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,171 @@
+name: Deploy Backend (Oracle Cloud AMD64)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "apps/worker/**"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".dockerignore"
+      - "docker-compose*.yml"
+      - ".github/workflows/deploy-oracle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-oracle-prod
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-images:
+    name: Build & Push AMD64 Images
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - service: api
+            dockerfile: apps/api/Dockerfile
+            target: runtime
+          - service: worker
+            dockerfile: apps/worker/Dockerfile
+            target: runtime
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Normalize lowercase repository owner
+        id: repo
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/optima-${{ matrix.service }}:latest
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/optima-${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}-amd64
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}-amd64
+
+  deploy-vm:
+    name: Roll Out on Oracle VM
+    if: github.ref == 'refs/heads/main'
+    needs: build-images
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: read # Only used when GHCR_READ_TOKEN is unset and GITHUB_TOKEN pulls the images
+    environment: production # Environment secrets/variables are only exposed to jobs that declare it
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure SSH with pinned host key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ] || [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "ERROR: ORACLE_SSH_PRIVATE_KEY and ORACLE_SSH_KNOWN_HOSTS secrets are required."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          umask 077
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Sync Compose manifests to Oracle VM
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_VM_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_VM_USER }}
+        run: |
+          scp -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            docker-compose.yml \
+            docker-compose.prod.yml \
+            "${ORACLE_USER}@${ORACLE_HOST}:~/optima-os/"
+
+      - name: Pull GHCR images & restart stack
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_VM_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_VM_USER }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          INGRESS_PROFILE: ${{ vars.ORACLE_INGRESS_PROFILE || 'caddy' }}
+          IMAGE_TAG: ${{ github.sha }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          case "$INGRESS_PROFILE" in
+            caddy | cloudflared | tunnel) ;;
+            *)
+              echo "ERROR: ORACLE_INGRESS_PROFILE must be caddy, cloudflared, or tunnel."
+              exit 1
+              ;;
+          esac
+          REPO_OWNER_LOWER="${REPO_OWNER,,}"
+          SSH_TARGET="${ORACLE_USER}@${ORACLE_HOST}"
+
+          # Pipe the registry token over stdin so it never becomes part of the remote script.
+          printf '%s' "$GHCR_TOKEN" | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_TARGET" \
+            "docker login ghcr.io -u ${REPO_OWNER_LOWER} --password-stdin"
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_TARGET" \
+            "GITHUB_REPO_OWNER=${REPO_OWNER_LOWER} IMAGE_TAG=${IMAGE_TAG} INGRESS_PROFILE=${INGRESS_PROFILE} bash -s" <<'EOF'
+          set -euo pipefail
+          cd ~/optima-os
+          if [ ! -f .env ]; then
+            echo "ERROR: ~/optima-os/.env is missing on the VM (see docs/DEPLOY_ORACLE.md, Step 4)."
+            exit 1
+          fi
+          compose() {
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile "$INGRESS_PROFILE" "$@"
+          }
+          compose pull
+          compose up -d --no-build --remove-orphans
+          docker image prune -f --filter "until=168h"
+          EOF
+
+      - name: Verify live HTTPS /api/health
+        env:
+          API_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "ERROR: Repository variable VITE_API_BASE_URL is required for the health check."
+            exit 1
+          fi
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 "${API_URL}/api/health" | grep -q '"pgvector":true'; then
+              echo "Health check passed!"
+              exit 0
+            fi
+            echo "Waiting for API readiness (attempt $i)..."
+            sleep 10
+          done
+          echo "ERROR: ${API_URL}/api/health failed after deployment"
+          exit 1
+
+      - name: Remove SSH key material
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519 ~/.ssh/known_hosts

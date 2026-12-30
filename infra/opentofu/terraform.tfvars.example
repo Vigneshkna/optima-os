@@ -1,0 +1,22 @@
+oci_tenancy_ocid     = "ocid1.tenancy.oc1..replace_me"
+oci_compartment_ocid = "ocid1.tenancy.oc1..replace_me"
+oci_user_ocid        = "ocid1.user.oc1..replace_me"
+oci_fingerprint      = "aa:bb:cc:dd:..."
+oci_private_key_path = "~/.oci/oci_api_key.pem"
+oci_region           = "ap-hyderabad-1"
+
+# The Oracle deploy workflow builds AMD64 images for the Micro shape.
+vm_shape       = "VM.Standard.E2.1.Micro"
+ubuntu_version = "26.04 Minimal"
+boot_volume_gb = null # Keep the image default (47 GB).
+
+ssh_public_key   = "ssh-ed25519 AAAA... you@macbook"
+ssh_allowed_cidr = "0.0.0.0/0" # Replace with <your-home-ip>/32 when possible
+
+ingress_mode = "duckdns_caddy"
+api_domain   = "optimaos.duckdns.org"
+
+# cloudflare_api_token: export TF_VAR_cloudflare_api_token instead of storing it in a file.
+cloudflare_account_id = "replace_with_cloudflare_account_id"
+pages_project_name    = "optima-os"
+enable_r2_backups     = false

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Test & Web Build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit & Integration Tests
+        run: pnpm test
+
+      - name: Build Web PWA
+        run: pnpm --filter web build
+        env:
+          VITE_API_BASE_URL: https://example.duckdns.org
+
+      - name: Verify Cloudflare Pages SPA contract (no 404.html)
+        run: |
+          if [ -f apps/web/dist/404.html ]; then
+            echo "ERROR: apps/web/dist/404.html breaks Cloudflare Pages native SPA routing"
+            exit 1
+          fi
+          test -f apps/web/dist/_headers
+          test -f apps/web/dist/manifest.webmanifest

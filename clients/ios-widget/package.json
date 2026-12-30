@@ -1,0 +1,11 @@
+{
+  "name": "@optima/ios-widget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scriptable iOS Home Screen widget (optima-home.js) plus a stubbed-runtime test harness",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}

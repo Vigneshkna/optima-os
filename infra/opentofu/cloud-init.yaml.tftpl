@@ -1,0 +1,85 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - ufw
+  - fail2ban
+  - unattended-upgrades
+
+runcmd:
+  - |
+    (
+      set -e
+      umask 077
+      if [ ! -e /swapfile ]; then
+        fallocate -l 4G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=4096
+      fi
+      chmod 600 /swapfile
+      if ! grep -q '^/swapfile[[:space:]]' /proc/swaps; then
+        if [ "$(blkid -p -s TYPE -o value /swapfile)" != swap ]; then
+          mkswap /swapfile
+        fi
+        swapon /swapfile
+      fi
+      grep -Eq '^[[:space:]]*/swapfile[[:space:]]' /etc/fstab ||
+        echo '/swapfile none swap sw 0 0' >> /etc/fstab
+      echo 'vm.swappiness=20' > /etc/sysctl.d/99-optima-swap.conf
+      sysctl -p /etc/sysctl.d/99-optima-swap.conf
+    )
+    swap_status=$?
+    if [ "$swap_status" -ne 0 ]; then exit "$swap_status"; fi
+
+  # Install official Docker Engine + Compose plugin (DEB822 format for Ubuntu 24.04 & 26.04)
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - |
+    CODENAME="$(. /etc/os-release && echo "$${UBUNTU_CODENAME:-$VERSION_CODENAME}")"
+    cat <<EOF > /etc/apt/sources.list.d/docker.sources
+    Types: deb
+    URIs: https://download.docker.com/linux/ubuntu
+    Suites: $${CODENAME}
+    Components: stable
+    Signed-By: /etc/apt/keyrings/docker.asc
+    EOF
+  - DEBIAN_FRONTEND=noninteractive apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - usermod -aG docker ubuntu
+  - systemctl enable --now docker fail2ban
+
+  # Configure UFW and handle Oracle Ubuntu's default iptables REJECT rule dynamically
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow OpenSSH
+%{ if ingress_mode == "duckdns_caddy" ~}
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - |
+    REJECT_LINE="$(iptables -L INPUT --line-numbers -n | awk '/REJECT/ {print $1; exit}')"
+    if [ -n "$REJECT_LINE" ]; then
+      iptables -C INPUT -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null \
+        || iptables -I INPUT "$REJECT_LINE" -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT
+      iptables -C INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null \
+        || iptables -I INPUT "$REJECT_LINE" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+      if command -v netfilter-persistent >/dev/null 2>&1; then
+        netfilter-persistent save
+      elif [ -d /etc/iptables ]; then
+        iptables-save > /etc/iptables/rules.v4
+      fi
+    fi
+%{ endif ~}
+  - ufw --force enable
+
+  # Prepare Optima OS deployment directory and Caddyfile
+  - mkdir -p /home/ubuntu/optima-os/deploy
+%{ if ingress_mode == "duckdns_caddy" ~}
+  - |
+    cat <<'EOF' > /home/ubuntu/optima-os/deploy/Caddyfile
+    ${api_domain} {
+      reverse_proxy api:8787
+    }
+    EOF
+%{ endif ~}
+  - chown -R ubuntu:ubuntu /home/ubuntu/optima-os

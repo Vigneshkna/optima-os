@@ -1,0 +1,11 @@
+# Local OpenTofu working data and secrets — never commit.
+# Keep .terraform.lock.hcl and terraform.tfvars.example tracked.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.pem
+crash.log
+crash.*.log

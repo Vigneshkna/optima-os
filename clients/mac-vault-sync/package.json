@@ -1,0 +1,16 @@
+{
+  "name": "@optima/mac-vault-sync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "launchd one-shot agent: pulls /api/export/delta into the Helumi-synced Obsidian vault",
+  "type": "module",
+  "scripts": {
+    "sync": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@optima/exporter": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

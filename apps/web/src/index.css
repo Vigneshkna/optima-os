@@ -1,0 +1,27 @@
+@import './styles/tokens.css';
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    height: 100%;
+    background-color: var(--nb-paper);
+    color: var(--nb-black);
+    color-scheme: light;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+  }
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0.75rem);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+}

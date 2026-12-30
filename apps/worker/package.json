@@ -1,0 +1,19 @@
+{
+  "name": "@optima/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Optima OS audio queue and retention worker",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@optima/core-schema": "workspace:*",
+    "@optima/privacy-router": "workspace:*",
+    "@optima/providers": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

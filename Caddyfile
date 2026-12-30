@@ -1,0 +1,7 @@
+{
+	skip_install_trust
+}
+
+{$CADDY_DOMAIN} {
+	reverse_proxy api:8787
+}

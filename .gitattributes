@@ -1,0 +1,2 @@
+# The security-audit skill scripts parse their Markdown line by line; keep LF endings on every checkout (mirrors upstream).
+.github/skills/security-audit/** text=auto eol=lf
