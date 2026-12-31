@@ -66,7 +66,7 @@ describe('GeminiLlmProvider', () => {
 
     const provider = new GeminiLlmProvider({
       client,
-      fallbackModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
+      fallbackModels: ['model-a', 'model-b', 'model-c'],
     });
 
     const result = await provider.extractMeeting({
@@ -76,11 +76,33 @@ describe('GeminiLlmProvider', () => {
     });
 
     expect(generateContent).toHaveBeenCalledTimes(3);
-    expect(result.model).toBe('gemini-2.0-flash');
+    expect(result.model).toBe('model-c');
     expect(result.extraction.title).toBe('Q3 Roadmap Sync');
     expect(result.extraction.speaker_resolutions[0]?.resolved_name).toBe('Vignesh');
     expect(result.extraction.tasks[0]?.op).toBe('create');
     expect(result.extraction.proposed_edges[0]?.relation).toBe('belongs_to');
+  });
+
+  it('tries gemini-3.5-flash-lite, then gemini-3.5-flash, when no fallback models are configured', async () => {
+    const { client, generateContent } = createMockGeminiClient();
+    generateContent
+      .mockRejectedValueOnce(Object.assign(new Error('Too Many Requests'), { status: 429 }))
+      .mockResolvedValueOnce({ text: JSON.stringify(VALID_EXTRACTION) });
+
+    const result = await new GeminiLlmProvider({ client }).extractMeeting({
+      transcript: 'Speaker 1: Quick sync.',
+      privacy_tier: 'standard',
+    });
+
+    expect(generateContent).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ model: 'gemini-3.5-flash-lite' }),
+    );
+    expect(generateContent).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ model: 'gemini-3.5-flash' }),
+    );
+    expect(result.model).toBe('gemini-3.5-flash');
   });
 
   it('throws RateLimitExhaustedError when all fallback models return 429', async () => {

@@ -162,13 +162,31 @@ describe.skipIf(!url)('audio worker with PostgreSQL and FFmpeg', () => {
   });
 
   it('sanitizes failures and leaves no partial graph', async () => {
-    extractMeeting.mockRejectedValueOnce(new Error('secret transcript'));
-    await worker()();
-    expect(await event()).toMatchObject({
-      processing_state: 'failed',
-      error_message: 'Meeting extraction failed',
-      result_node_id: null,
-    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    extractMeeting.mockRejectedValueOnce(
+      Object.assign(new Error('models/gemini-2.5-flash is not found'), {
+        name: 'ApiError',
+        status: 404,
+        cause: new Error('secret transcript'),
+      }),
+    );
+    try {
+      await worker()();
+      const row = await event();
+      expect(row).toMatchObject({
+        processing_state: 'failed',
+        error_message: 'Meeting extraction failed',
+        result_node_id: null,
+      });
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        '[worker]',
+        row.id,
+        'Meeting extraction failed',
+        'name=ApiError status=404 message=models/gemini-2.5-flash is not found',
+      );
+    } finally {
+      log.mockRestore();
+    }
     expect((await db.query('SELECT id FROM nodes')).rows).toHaveLength(0);
   }, 30000);
 

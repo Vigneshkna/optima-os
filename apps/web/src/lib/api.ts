@@ -16,7 +16,7 @@ import {
   type SpeakerRenameInput,
   type SpeakerRenameResponse,
 } from '../types.ts';
-import { API_BASE_URL_ERROR, validateApiBaseUrl } from './settings.ts';
+import { API_BASE_URL_ERROR, MISSING_TOKEN_MESSAGE, validateApiBaseUrl } from './settings.ts';
 
 export class OptimaApiError extends Error {
   override name = 'OptimaApiError';
@@ -84,13 +84,14 @@ export class OptimaApiClient {
   }
 
   private authHeaders(extra?: Record<string, string>): Record<string, string> {
+    if (this.token === '') {
+      throw new OptimaApiError(0, 'missing_bearer_token', MISSING_TOKEN_MESSAGE);
+    }
     const headers: Record<string, string> = {
       Accept: 'application/json',
       ...extra,
     };
-    if (this.token !== '') {
-      headers.Authorization = `Bearer ${this.token}`;
-    }
+    headers.Authorization = `Bearer ${this.token}`;
     return headers;
   }
 

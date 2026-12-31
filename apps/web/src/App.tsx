@@ -11,7 +11,13 @@ import {
   createInitialMockGraph,
   filterMockGraph,
 } from './lib/mock-data.ts';
-import { clearBearerToken, loadSettings, saveSettings } from './lib/settings.ts';
+import {
+  clearBearerToken,
+  isPreviewModeEnabled,
+  loadSettings,
+  MISSING_TOKEN_MESSAGE,
+  saveSettings,
+} from './lib/settings.ts';
 import { useDebouncedValue } from './lib/use-debounced-value.ts';
 import { useMediaQuery } from './lib/use-media-query.ts';
 import {
@@ -61,7 +67,11 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rewardPulse, setRewardPulse] = useState(false);
 
-  const isPreviewMode = settings.bearerToken.trim() === '';
+  const isPreviewMode = isPreviewModeEnabled(settings);
+  const needsToken = !isPreviewMode && settings.bearerToken.trim() === '';
+  useEffect(() => {
+    if (needsToken) setSettingsOpen(true);
+  }, [needsToken]);
   const apiClient = useMemo(() => new OptimaApiClient(settings), [settings]);
   const activeClientRef = useRef(apiClient);
   useEffect(() => {
@@ -87,7 +97,7 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
 
   const fetchLiveGraph = useCallback(
     async (signal?: AbortSignal) => {
-      if (isPreviewMode) return;
+      if (isPreviewMode || needsToken) return;
       const seq = ++graphRequestSeqRef.current;
       const isCurrent = () =>
         seq === graphRequestSeqRef.current && activeClientRef.current === apiClient;
@@ -112,20 +122,20 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
         if (isCurrent()) setLoading(false);
       }
     },
-    [apiClient, isPreviewMode, liveSearchQuery, purgeLiveGraph, selectedTypes],
+    [apiClient, isPreviewMode, needsToken, liveSearchQuery, purgeLiveGraph, selectedTypes],
   );
 
   useEffect(() => {
-    if (isPreviewMode) return;
+    if (isPreviewMode || needsToken) return;
     const controller = new AbortController();
     void fetchLiveGraph(controller.signal);
     return () => {
       controller.abort();
     };
-  }, [fetchLiveGraph, isPreviewMode]);
+  }, [fetchLiveGraph, isPreviewMode, needsToken]);
 
   useEffect(() => {
-    if (isPreviewMode) return;
+    if (isPreviewMode || needsToken) return;
     const controller = new AbortController();
     apiClient
       .getDashboard(controller.signal)
@@ -138,7 +148,7 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
     return () => {
       controller.abort();
     };
-  }, [apiClient, isPreviewMode]);
+  }, [apiClient, isPreviewMode, needsToken]);
 
   const activeGraph = useMemo(() => {
     if (isPreviewMode) return filterMockGraph(mockGraph, searchQuery, selectedTypes);
@@ -227,7 +237,7 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
           }}
           isPreviewMode={isPreviewMode}
           loading={loading}
-          fetchError={fetchError}
+          fetchError={needsToken ? MISSING_TOKEN_MESSAGE : fetchError}
           onRetryFetch={() => {
             void fetchLiveGraph();
           }}
@@ -261,7 +271,7 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
             setSettingsOpen(true);
           }}
           isPreviewMode={isPreviewMode}
-          fetchError={fetchError}
+          fetchError={needsToken ? MISSING_TOKEN_MESSAGE : fetchError}
           onRetryFetch={() => {
             void fetchLiveGraph();
           }}
@@ -289,7 +299,7 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
       />
 
       <SettingsDrawer
-        key={`${settings.apiBaseUrl}:${settings.bearerToken}`}
+        key={`${settings.apiBaseUrl}:${settings.bearerToken}:${settings.previewMode}`}
         open={settingsOpen}
         settings={settings}
         onClose={() => {
@@ -299,7 +309,8 @@ export function App({ initialViewMode = 'graph', initialViewport }: AppProps) {
           const saved = saveSettings(next);
           if (
             saved.apiBaseUrl !== settings.apiBaseUrl ||
-            saved.bearerToken !== settings.bearerToken
+            saved.bearerToken !== settings.bearerToken ||
+            saved.previewMode !== settings.previewMode
           ) {
             purgeLiveGraph();
           }

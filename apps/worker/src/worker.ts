@@ -10,6 +10,7 @@ import {
 } from '@optima/providers';
 import { z } from 'zod';
 import { createThrottle, mimeType, validateAudio, withChunks } from './audio.ts';
+import { describeError } from './diagnostics.ts';
 import { loadPeople, saveGraph, type Storage } from './graph.ts';
 
 function stitchChunk(result: TranscribeResult, index: number) {
@@ -99,7 +100,7 @@ export function createWorker(
         WHERE id=$1 AND processing_state='processing'`,
         [event.id, failure],
       );
-      console.error('[worker]', event.id, failure);
+      console.error('[worker]', event.id, failure, describeError(error));
     }
     return true;
   };

@@ -120,7 +120,7 @@ And verify `apps/web/public/manifest.webmanifest`:
 | :--- | :--- | :--- |
 | `NODE_VERSION` | `26` *(or exact `26.x.y`)* | Pages V3 ignores `package.json -> engines` and codenames like `lts/*`. |
 | `PNPM_VERSION` | `10.x.y` *(match your local `pnpm -v`)* | Pages V3 does not auto-detect pnpm version from `pnpm-lock.yaml`. |
-| `VITE_API_BASE_URL` | `https://api.yourdomain.com` | Public URL of your Oracle API via Cloudflare Tunnel. |
+| `VITE_API_BASE_URL` | `https://optimaos.duckdns.org` | Public URL of your Oracle API via Cloudflare Tunnel. |
 
 5. **Configure Build Watch Paths (Saves Your 500 Builds/Month):**
    After the first deployment, go to **Settings -> Builds & deployments -> Build watch paths** and set **Include paths** to:
@@ -217,6 +217,23 @@ Confirm the response includes:
 6. Open Optima's **Settings** drawer and paste:
    - **API Base URL:** `https://api.yourdomain.com` *(pre-filled from `VITE_API_BASE_URL`)*
    - **Bearer Token:** Your scoped token (`OPTIMA_TOKEN_MASTER` or a read/capture-scoped token)
+
+Production builds default to **Live API**, even with no saved token or an empty database.
+With no token, Settings opens and focuses the token field; authenticated requests wait for a token.
+Preview Mode is an explicit Settings checkbox and never an error/empty-data fallback.
+Development builds still start in Preview Mode when no token or mode preference is saved.
+Saved API URLs override the build default; update the URL in Settings if this browser has an older value.
+The GitHub deployment workflow already supplies `https://optimaos.duckdns.org` as the build default.
+
+To build and test locally against that API:
+
+```bash
+VITE_API_BASE_URL=https://optimaos.duckdns.org pnpm --filter web build
+pnpm --filter web preview --host 127.0.0.1 --port 4173 --strictPort
+```
+
+Allow `http://127.0.0.1:4173` in the live API's `CORS_ALLOWED_ORIGINS` for browser testing.
+The API URL is compiled into the build; setting it only when running preview does not change it.
 
 > **iOS Storage Isolation Quirk:** Safari tabs and Home Screen PWAs do **not** share `localStorage` or `IndexedDB` on iOS. Always enter your API token **after** opening the app from your Home Screen icon—logging in inside a regular Safari tab will not carry over to the installed PWA.
 

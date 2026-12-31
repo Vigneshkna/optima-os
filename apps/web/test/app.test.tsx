@@ -95,6 +95,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('computeFlowLayout', () => {
@@ -129,6 +130,91 @@ describe('computeFlowLayout', () => {
 });
 
 describe('Optima OS Web PWA', () => {
+  it('keeps production live without a token, prompts Settings, and connects after saving', async () => {
+    vi.stubEnv('PROD', true);
+    vi.stubEnv('VITE_API_BASE_URL', 'https://optimaos.duckdns.org');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(jsonResponse({ nodes: [], edges: [], truncated: false })),
+      );
+    const user = userEvent.setup();
+    render(<App initialViewport="desktop" />);
+
+    expect(screen.getByText('Live API')).toBeInTheDocument();
+    expect(screen.queryByText('Architecture & PWA Sync')).not.toBeInTheDocument();
+    const drawer = screen.getByTestId('settings-drawer');
+    expect(within(drawer).getByLabelText('API Base URL')).toHaveValue(
+      'https://optimaos.duckdns.org',
+    );
+    expect(within(drawer).getByLabelText('Scoped Bearer Token')).toHaveFocus();
+    expect(within(drawer).getByRole('status')).toHaveTextContent('Enter your API token');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await user.type(within(drawer).getByLabelText('Scoped Bearer Token'), 'test-token');
+    await user.click(within(drawer).getByRole('button', { name: 'Save Settings' }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://optimaos.duckdns.org/api/graph',
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: 'Bearer test-token' }) as unknown,
+        }),
+      );
+    });
+    expect(screen.queryByTestId('settings-drawer')).not.toBeInTheDocument();
+    expect(screen.getByText('Live API')).toBeInTheDocument();
+    expect(screen.queryByText('Architecture & PWA Sync')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Clear Token' }));
+    expect(screen.getByText('Live API')).toBeInTheDocument();
+    expect(screen.queryByText('Architecture & PWA Sync')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('settings-drawer')).getByRole('status')).toHaveTextContent(
+      'Enter your API token',
+    );
+  });
+
+  it('allows production Preview Mode only by explicit choice and persists that choice', async () => {
+    vi.stubEnv('PROD', true);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const user = userEvent.setup();
+    const view = render(<App initialViewport="desktop" />);
+    await user.click(screen.getByLabelText(/Use Preview Mode/));
+    await user.click(screen.getByRole('button', { name: 'Save Settings' }));
+    expect(screen.getByText('Preview Mode')).toBeInTheDocument();
+    expect(screen.getByText('Architecture & PWA Sync')).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    view.unmount();
+    render(<App initialViewport="desktop" />);
+    expect(screen.getByText('Preview Mode')).toBeInTheDocument();
+    expect(screen.queryByTestId('settings-drawer')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByLabelText(/Use Preview Mode/));
+    await user.click(screen.getByRole('button', { name: 'Save Settings' }));
+    expect(screen.getByText('Live API')).toBeInTheDocument();
+    expect(screen.queryByText('Architecture & PWA Sync')).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 500])(
+    'does not replace production API failures (%s) with mock data',
+    async (status) => {
+      vi.stubEnv('PROD', true);
+      localStorage.setItem(
+        SETTINGS_STORAGE_KEY,
+        JSON.stringify({ apiBaseUrl: 'https://api.optima.test', bearerToken: 'test-token' }),
+      );
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+        Promise.resolve(jsonResponse({ error: 'unavailable' }, status)),
+      );
+      render(<App initialViewport="desktop" />);
+      await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+      expect(screen.getByText('Live API')).toBeInTheDocument();
+      expect(screen.queryByText('Architecture & PWA Sync')).not.toBeInTheDocument();
+    },
+  );
+
   it('renders Preview Mode cleanly with @xyflow/react nodes and Reset Layout when no API token is configured', () => {
     render(<App />);
     expect(screen.getByText('Preview Mode')).toBeInTheDocument();

@@ -1,7 +1,12 @@
 import { useState, type SyntheticEvent } from 'react';
 import { OptimaApiClient } from '../lib/api.ts';
 import { useModalDialog } from '../lib/use-modal-dialog.ts';
-import { API_BASE_URL_ERROR, validateApiBaseUrl } from '../lib/settings.ts';
+import {
+  API_BASE_URL_ERROR,
+  isPreviewModeEnabled,
+  MISSING_TOKEN_MESSAGE,
+  validateApiBaseUrl,
+} from '../lib/settings.ts';
 import type { AppSettings, ConnectionTestResult } from '../types.ts';
 
 export interface SettingsDrawerProps {
@@ -21,6 +26,7 @@ export function SettingsDrawer({
 }: SettingsDrawerProps) {
   const [apiBaseUrl, setApiBaseUrl] = useState(settings.apiBaseUrl);
   const [bearerToken, setBearerToken] = useState(settings.bearerToken);
+  const [previewMode, setPreviewMode] = useState(isPreviewModeEnabled(settings));
   const [showToken, setShowToken] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
@@ -39,7 +45,7 @@ export function SettingsDrawer({
     event.preventDefault();
     const valid = validatedUrl();
     if (valid === null) return;
-    onSave({ apiBaseUrl: valid, bearerToken });
+    onSave({ apiBaseUrl: valid, bearerToken, previewMode });
     onClose();
   };
 
@@ -89,6 +95,21 @@ export function SettingsDrawer({
         </div>
 
         <form onSubmit={handleSave} className="mt-4 space-y-4">
+          {!previewMode && bearerToken.trim() === '' && (
+            <p role="status" className="border-3 border-nb-black bg-nb-yellow p-3 text-xs">
+              {MISSING_TOKEN_MESSAGE}
+            </p>
+          )}
+          <label className="flex min-h-[44px] items-center gap-3 text-xs font-bold">
+            <input
+              type="checkbox"
+              checked={previewMode}
+              onChange={(e) => {
+                setPreviewMode(e.target.checked);
+              }}
+            />
+            Use Preview Mode (mock data only; no API requests)
+          </label>
           <div>
             <label
               htmlFor="settings-api-url"
@@ -98,7 +119,7 @@ export function SettingsDrawer({
             </label>
             <input
               id="settings-api-url"
-              data-autofocus
+              data-autofocus={previewMode || bearerToken.trim() !== '' ? true : undefined}
               type="url"
               required
               value={apiBaseUrl}
@@ -142,12 +163,14 @@ export function SettingsDrawer({
             </div>
             <input
               id="settings-bearer-token"
+              data-autofocus={!previewMode && bearerToken.trim() === '' ? true : undefined}
               type={showToken ? 'text' : 'password'}
               autoComplete="off"
               spellCheck={false}
               value={bearerToken}
               onChange={(e) => {
                 setBearerToken(e.target.value);
+                if (settings.previewMode === undefined) setPreviewMode(false);
               }}
               placeholder="Paste token with graph, ingest, dashboard scopes"
               className="input mt-1.5 min-h-[44px] w-full py-2.5 text-base placeholder:text-nb-black/60 md:text-xs"

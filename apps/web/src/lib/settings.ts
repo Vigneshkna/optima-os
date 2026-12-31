@@ -2,6 +2,12 @@ import type { AppSettings } from '../types.ts';
 
 export const SETTINGS_STORAGE_KEY = 'optima.settings.v1';
 export const FALLBACK_API_BASE_URL = 'http://localhost:3000';
+export const MISSING_TOKEN_MESSAGE =
+  'Live API mode requires a scoped Bearer token. Enter your API token in Settings.';
+
+export function isPreviewModeEnabled(settings: AppSettings): boolean {
+  return settings.previewMode ?? (!import.meta.env.PROD && settings.bearerToken.trim() === '');
+}
 
 export const API_BASE_URL_ERROR =
   'API Base URL must be https:// (http:// only for localhost) without credentials, query, or fragment.';
@@ -72,7 +78,11 @@ export function loadSettings(
         ? normalizeApiBaseUrl(record.apiBaseUrl)
         : defaultBaseUrl;
     const bearerToken = typeof record.bearerToken === 'string' ? record.bearerToken.trim() : '';
-    return { apiBaseUrl, bearerToken };
+    return {
+      apiBaseUrl,
+      bearerToken,
+      ...(typeof record.previewMode === 'boolean' ? { previewMode: record.previewMode } : {}),
+    };
   } catch {
     return { apiBaseUrl: defaultBaseUrl, bearerToken: '' };
   }
@@ -85,6 +95,7 @@ export function saveSettings(
   const normalized: AppSettings = {
     apiBaseUrl: normalizeApiBaseUrl(settings.apiBaseUrl),
     bearerToken: settings.bearerToken.trim(),
+    ...(typeof settings.previewMode === 'boolean' ? { previewMode: settings.previewMode } : {}),
   };
   try {
     storage?.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
@@ -98,5 +109,5 @@ export function clearBearerToken(
   current: AppSettings,
   storage: Pick<Storage, 'setItem'> | null = globalThis.localStorage,
 ): AppSettings {
-  return saveSettings({ apiBaseUrl: current.apiBaseUrl, bearerToken: '' }, storage);
+  return saveSettings({ ...current, bearerToken: '' }, storage);
 }

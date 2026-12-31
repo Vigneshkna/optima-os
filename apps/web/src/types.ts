@@ -159,6 +159,7 @@ export type QuickCaptureResponse = z.infer<typeof quickCaptureResponseSchema>;
 export interface AppSettings {
   apiBaseUrl: string;
   bearerToken: string;
+  previewMode?: boolean;
 }
 
 export interface QuickCaptureInput {

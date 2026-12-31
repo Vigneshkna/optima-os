@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OptimaApiClient, OptimaApiError } from '../src/lib/api.ts';
 import { defaultPrivacyTierForNodeType } from '../src/lib/node-meta.ts';
 import {
   clearBearerToken,
   FALLBACK_API_BASE_URL,
   getDefaultApiBaseUrl,
+  isPreviewModeEnabled,
   loadSettings,
   saveSettings,
   SETTINGS_STORAGE_KEY,
@@ -14,6 +15,10 @@ import {
 } from '../src/lib/settings.ts';
 
 const MINIMAL_GRAPH = { nodes: [], edges: [], truncated: false };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -36,6 +41,19 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 describe('settings & zero VITE_* secret leakage', () => {
+  it('uses the production build URL and honors explicit mode preferences, not token absence', () => {
+    vi.stubEnv('PROD', true);
+    vi.stubEnv('VITE_API_BASE_URL', 'https://optimaos.duckdns.org/');
+    const settings = loadSettings(null);
+    expect(settings.apiBaseUrl).toBe('https://optimaos.duckdns.org');
+    expect(isPreviewModeEnabled(settings)).toBe(false);
+    expect(isPreviewModeEnabled({ ...settings, previewMode: true })).toBe(true);
+    vi.stubEnv('PROD', false);
+    expect(isPreviewModeEnabled(settings)).toBe(true);
+    expect(isPreviewModeEnabled({ ...settings, previewMode: false })).toBe(false);
+    expect(isPreviewModeEnabled({ ...settings, bearerToken: 'test-token' })).toBe(false);
+  });
+
   it('falls back to http://localhost:3000 when VITE_API_BASE_URL is empty', () => {
     expect(getDefaultApiBaseUrl('')).toBe(FALLBACK_API_BASE_URL);
     expect(getDefaultApiBaseUrl('https://api.example.com///')).toBe('https://api.example.com');
@@ -124,6 +142,24 @@ describe('settings & zero VITE_* secret leakage', () => {
 });
 
 describe('OptimaApiClient', () => {
+  it('rejects authenticated requests locally without a token but still allows health checks', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ ok: true, pgvector: true }));
+    const client = new OptimaApiClient(
+      { apiBaseUrl: 'https://api.optima.test', bearerToken: ' ' },
+      fetchMock,
+    );
+    await expect(client.getGraph()).rejects.toThrow('Enter your API token in Settings');
+    await expect(client.getDashboard()).rejects.toThrow('Enter your API token in Settings');
+    await expect(
+      client.quickCapture({ content: 'Test', node_type: 'idea', privacy_tier: 'standard' }),
+    ).rejects.toThrow('Enter your API token in Settings');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(client.checkHealth()).resolves.toEqual({ ok: true, pgvector: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('sends query & type filters with Bearer auth on getGraph', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
